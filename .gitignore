@@ -4,3 +4,5 @@ dist/
 .firebase/
 
 android/out/
+
+/start-windows.exe

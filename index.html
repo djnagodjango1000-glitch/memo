@@ -16,6 +16,17 @@
     <title>綴り — メモ帳</title>
   </head>
   <body>
+    <section id="local-file-help" hidden style="max-width: 38rem; margin: 12vh auto; padding: 1.5rem; font: 1rem/1.7 system-ui, sans-serif">
+      <h1>綴りを起動する</h1>
+      <p>PC版は、ブラウザで <a href="http://localhost:3000">http://localhost:3000</a> を開いて使います。</p>
+      <p>WindowsではZIPをすべて展開し、<strong>start-windows.exe</strong> を開いてください。ブラウザが自動で開きます。</p>
+      <p>ほかのOSや手動での起動方法は、展開したフォルダーの README.md に記載しています。</p>
+    </section>
+    <script>
+      if (location.protocol === "file:") {
+        document.getElementById("local-file-help").hidden = false;
+      }
+    </script>
     <div id="app"></div>
     <dialog id="panel"></dialog>
     <dialog id="secondary"></dialog>

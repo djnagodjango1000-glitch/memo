@@ -2,7 +2,7 @@
 
 Androidのホーム画面とPCブラウザから使える、広告のない日本語のメモ帳。端末保存はアカウント不要。EvernoteとGoogle Keepからの移行はファイル取り込みで行います。
 
-## 2.0.0 への更新
+## 2.0 への更新
 
 更新前に「設定・データ管理 → バックアップを保存」でZIPを端末の外にも保管してください。Androidは旧版をアンインストールせずにAPKを開き「更新」を選びます。PCは同じブラウザ・同じURLで新版を使用します。旧版が表示され続ける場合は、そのサイトの全タブを閉じて開き直してください。サイトデータは消さないでください。
 
@@ -31,13 +31,31 @@ Android 10以降で、Android System WebViewを最新にしてください。配
 
 ## 配布ZIPからPCで試す
 
-ZIPを展開し、Python 3が入っているPCで `README.md` のあるフォルダーから次のコマンドを実行すると、同梱のビルド済みアプリを試せます。
+### Windows 10・11（Intel・AMDの64ビットPC）
+
+1. PC版ZIPを「すべて展開」し、展開先のフォルダーを開きます。
+2. `start-windows.exe` をダブルクリックします。既定のブラウザで `http://localhost:3000` が開きます。
+3. 綴りを使っている間は、起動時に開く黒いウィンドウを残してください。
+
+この手順でPythonやNode.jsのインストールは不要です。ZIPの中の `index.html` は起動ファイルではありません。
+
+### macOS・Linux、または手動で起動する場合
+
+ZIPを展開します。Python 3が入っているPCで、`README.md` のあるフォルダーから次を実行してください。
 
 ```sh
-python -m http.server 3000 --bind 127.0.0.1 --directory dist
+python3 -m http.server 3000 --bind 127.0.0.1 --directory dist
 ```
 
-ブラウザで `http://localhost:3000` を開いてください。次回も同じブラウザとURLを使うと、保存したメモを開けます。
+ブラウザで `http://localhost:3000` を開いてください。Windowsで手動起動する場合は `python3` を `py -3` に置き換えます。次回も同じブラウザとURLを使うと、保存したメモを開けます。
+
+## Windows用の起動ファイルをビルドする
+
+Go 1.24以降でリポジトリ直下からビルドします。作成した実行ファイルを `dist` フォルダーの横に置いてください。
+
+```sh
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o start-windows.exe desktop/main.go
+```
 
 ## ソースから起動
 
