@@ -7,27 +7,19 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
 
 var port = "3000"
 
-func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		if runtime.GOOS == "windows" {
-			fmt.Fprintln(os.Stderr, "Press Enter to close.")
-			fmt.Scanln()
-		}
-		os.Exit(1)
-	}
-}
+const statusPath = "/_tsuzuri_desktop"
+const desktopHeader = "X-Tsuzuri-Desktop"
 
-func run() error {
+var errPortUnavailable = errors.New("desktop port unavailable")
+
+func run(serve func(*http.Server, net.Listener, string) error) error {
 	host, address := "localhost:"+port, "127.0.0.1:"+port
 	origin := "http://" + host
 	exe, err := os.Executable()
@@ -36,19 +28,19 @@ func run() error {
 	}
 	dist, err := os.OpenRoot(filepath.Join(filepath.Dir(exe), "dist"))
 	if err != nil {
-		return errors.New("The dist folder is missing. Extract the entire ZIP first.")
+		return errors.New("dist フォルダーが見つかりません。ZIPをすべて展開してください。")
 	}
 	defer dist.Close()
 
 	assets := dist.FS()
 	index, err := fs.Stat(assets, "index.html")
 	if err != nil || !index.Mode().IsRegular() {
-		return errors.New("dist/index.html is missing. Extract the entire ZIP first.")
+		return errors.New("dist/index.html が見つかりません。ZIPをすべて展開してください。")
 	}
 
 	listener, err := net.Listen("tcp4", address)
 	if err != nil {
-		return fmt.Errorf("Could not start %s. If Tsuzuri is already running, open that address. Otherwise free port %s and try again.\n%w", origin, port, err)
+		return fmt.Errorf("%w: %v", errPortUnavailable, err)
 	}
 	defer listener.Close()
 
@@ -64,6 +56,13 @@ func run() error {
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				w.Header().Set("Allow", "GET, HEAD")
 				http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+
+			if r.URL.Path == statusPath {
+				w.Header().Set(desktopHeader, "1")
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 
@@ -97,12 +96,5 @@ func run() error {
 		}),
 	}
 
-	fmt.Printf("Tsuzuri: %s\nKeep this window open while using Tsuzuri.\n", origin)
-	if runtime.GOOS == "windows" {
-		rundll := filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe")
-		if err := exec.Command(rundll, "url.dll,FileProtocolHandler", origin).Start(); err != nil {
-			fmt.Printf("Open %s in your browser.\n", origin)
-		}
-	}
-	return server.Serve(listener)
+	return serve(server, listener, origin)
 }

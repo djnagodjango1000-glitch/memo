@@ -35,7 +35,9 @@ Android 10以降で、Android System WebViewを最新にしてください。配
 
 1. PC版ZIPを「すべて展開」し、展開先のフォルダーを開きます。
 2. `start-windows.exe` をダブルクリックします。既定のブラウザで `http://localhost:3000` が開きます。
-3. 綴りを使っている間は、起動時に開く黒いウィンドウを残してください。
+3. 綴りを終了するには、タスクバー右側の通知領域にある綴りのアイコンを右クリックし、「終了」を選びます。アイコンが見当たらない場合は「︿」を開きます。
+
+2.0.1から更新する場合は、起動中の旧版の黒いウィンドウを一度閉じてください。新版でも同じブラウザで `http://localhost:3000` を開くので、そこに保存していたメモを引き続き使えます。
 
 この手順でPythonやNode.jsのインストールは不要です。ZIPの中の `index.html` は起動ファイルではありません。
 
@@ -51,10 +53,11 @@ python3 -m http.server 3000 --bind 127.0.0.1 --directory dist
 
 ## Windows用の起動ファイルをビルドする
 
-Go 1.24以降でリポジトリ直下からビルドします。作成した実行ファイルを `dist` フォルダーの横に置いてください。
+Go 1.24以降でビルドします。作成した実行ファイルを `dist` フォルダーの横に置いてください。
 
 ```sh
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o start-windows.exe desktop/main.go
+cd desktop
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../start-windows.exe .
 ```
 
 ## ソースから起動
