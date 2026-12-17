@@ -138,6 +138,7 @@ test("offline editing, organization, image backup and migration", async (t) => {
   const mobile = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
+    hasTouch: true,
   });
   const m = await mobile.newPage();
   await m.goto(base);
@@ -332,6 +333,91 @@ test("offline editing, organization, image backup and migration", async (t) => {
   assert.equal(await m.inputValue("#note-body"), "二行目");
   await m.click('[data-act="finish"]');
 
+  await m.fill("#search", "");
+  // Card tints follow the note, and the editor honors a manual choice.
+  const seedCard = m.locator('.card[data-id="sample-0"]');
+  assert.equal(await seedCard.getAttribute("data-color"), "sky");
+  await seedCard.locator("h3").click();
+  await m.click("#note-color");
+  await m.click('[data-act="set-note-color-lavender"]');
+  await m.click('[data-act="finish"]');
+  await m.reload();
+  assert.equal(await seedCard.getAttribute("data-color"), "lavender");
+
+  // A gallery starts at the tapped thumbnail and supports actual touch input.
+  await seedCard.locator("h3").click();
+  await m
+    .locator("#image")
+    .setInputFiles(["public/art/botanical.webp", "public/art/coffee.webp"]);
+  await m.waitForFunction(
+    () => document.querySelectorAll(".edit-images figure").length === 3,
+  );
+  await m.locator('[data-act="zoom-1"]').click();
+  await m.waitForFunction(
+    () => document.querySelector(".gallery-photo")?.naturalWidth > 0,
+  );
+  assert.equal(await m.textContent(".gallery-count"), "2 / 3");
+  const cdp = await mobile.newCDPSession(m);
+  const stage = await m.locator(".gallery-stage").boundingBox();
+  const y = Math.round(stage.y + stage.height / 2);
+  const x = Math.round(stage.x + stage.width * 0.74);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: x - 70, y }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: x - 130, y }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await m.waitForFunction(
+    () => document.querySelector(".gallery-count").textContent === "3 / 3",
+  );
+  assert.equal(
+    await m.locator('[data-act="gallery-next"]').getAttribute("aria-disabled"),
+    "true",
+  );
+  await m.keyboard.press("ArrowLeft");
+  assert.equal(await m.textContent(".gallery-count"), "2 / 3");
+  await m.getByRole("button", { name: "写真ビューアを閉じる" }).click();
+  assert.ok(await m.locator("#panel").evaluate((el) => el.open));
+  await m.click('[data-act="finish"]');
+  assert.equal(await seedCard.locator(".image-count").textContent(), "3");
+
+  // Trash targets only checked items, persists, and can be undone on the list.
+  const secondCard = m.locator('.card[data-id="sample-1"]');
+  const selectTwo = async () => {
+    await m.click(".select-btn");
+    await seedCard.locator("h3").click();
+    await secondCard.locator("h3").click();
+    assert.equal(await m.textContent("#batch strong"), "2件選択");
+  };
+  await selectTwo();
+  m.once("dialog", (d) => d.dismiss());
+  await m.click('[data-act="trash-selected"]');
+  assert.equal(await m.locator(".card.marked").count(), 2);
+  m.once("dialog", (d) => d.accept());
+  await m.click('[data-act="trash-selected"]');
+  await m.locator("#toast button").click();
+  await seedCard.waitFor();
+  await secondCard.waitFor();
+  await selectTwo();
+  m.once("dialog", (d) => d.accept());
+  await m.click('[data-act="trash-selected"]');
+  await seedCard.waitFor({ state: "detached" });
+  await m.reload();
+  await m.click('header [data-act="menu"]');
+  await m.click('[data-view="trash"]');
+  await seedCard.waitFor();
+  await secondCard.waitFor();
+
   // Large offline library. Check DOM bounds and ensure writes don't invalidate the list.
   await m.evaluate(async () => {
     const db = await new Promise((resolve) => {
@@ -352,6 +438,7 @@ test("offline editing, organization, image backup and migration", async (t) => {
           images: [],
           body: "過去のメモ",
           pinned: false,
+          trash: false,
           updated: i,
         },
         "local|local-" + i,

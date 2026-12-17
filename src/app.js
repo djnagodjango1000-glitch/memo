@@ -10,6 +10,9 @@ import {
 import { inAndroidApp } from "./android.js";
 import "./style.css";
 import "./journal.css";
+import "./memo.css";
+import { memoColors, memoColor, validMemoColor } from "./memo-colors.js";
+import { openGallery } from "./gallery.js";
 import {
   fold,
   sameName,
@@ -325,6 +328,7 @@ function shell() {
   $("#search").value = query;
   $("#search").oninput = (e) => {
     query = e.target.value;
+    if (selection) selection.clear();
     pageSize = 40;
     draw(false);
   };
@@ -407,13 +411,19 @@ function card(n) {
     '<article class="card ' +
     (n.images.length ? "has-image" : "text-card") +
     (selection?.has(n.id) ? " marked" : "") +
-    '" tabindex="0" role="group" aria-label="' +
+    '" data-color="' +
+    memoColor(n) +
+    '" tabindex="0"' +
+    (selection
+      ? ' role="checkbox" aria-checked="' + selection.has(n.id) + '"'
+      : ' role="group"') +
+    ' aria-label="' +
     esc(titleOf(n).slice(0, 150)) +
     '" data-id="' +
     id +
     '">' +
     (selection
-      ? '<span class="tick">' +
+      ? '<span class="tick" aria-hidden="true">' +
         (selection.has(n.id) ? ico("check") : "") +
         "</span>"
       : "") +
@@ -422,7 +432,16 @@ function card(n) {
         esc(n.images[0].id) +
         '" alt="' +
         esc(n.images[0].name) +
-        '"></div>'
+        '">' +
+        (n.images.length > 1
+          ? '<span class="image-count" aria-label="画像' +
+            n.images.length +
+            '枚">' +
+            ico("image") +
+            n.images.length +
+            "</span>"
+          : "") +
+        "</div>"
       : "") +
     '<button class="card-pin ' +
     (n.pinned ? "pinned" : "") +
@@ -475,6 +494,7 @@ async function loadImage(img) {
     if (!urls.has(key)) urls.set(key, URL.createObjectURL(blob));
   }
   img.src = urls.get(key);
+  return true;
 }
 function hydrate(root = document) {
   if (root === document) visibleImages.disconnect();
@@ -689,7 +709,11 @@ function renderEditor() {
           (a, i) =>
             '<figure><button data-act="zoom-' +
             i +
-            '" title="画像を拡大"><img data-img="' +
+            '" title="画像を開く" aria-label="画像 ' +
+            (i + 1) +
+            " / " +
+            n.images.length +
+            ' を開く"><img data-img="' +
             esc(a.id) +
             '" alt="' +
             esc(a.name) +
@@ -720,7 +744,11 @@ function renderEditor() {
         "タグ（カンマ区切り）",
         '<input id="note-tags" value="' + esc(n.tags.join(", ")) + '">',
       ) +
-      "</details></div>" +
+      '</details><button type="button" class="secondary memo-color-control" id="note-color" data-act="note-color" data-color="' +
+      memoColor(n) +
+      '">' +
+      ico("palette") +
+      ' メモの色<span class="memo-swatch" aria-hidden="true"></span></button></div>' +
       '<details class="note-options"><summary>' +
       ico("ellipsis") +
       ' その他の操作</summary><div class="note-operations">' +
@@ -1421,13 +1449,79 @@ function drawTools() {
   drawBatch();
 }
 function drawBatch() {
-  $("#batch").innerHTML = selection
-    ? "<strong>" +
-      selection.size +
-      '件選択</strong><button data-act="select-all">全件選択</button><button class="primary" data-act="move" ' +
-      (selection.size ? "" : "disabled") +
-      '>移動</button><button data-act="select">解除</button>'
-    : "";
+  const batch = $("#batch");
+  if (!selection) {
+    batch.replaceChildren();
+    return;
+  }
+  const disabled = selection.size ? "" : " disabled";
+  batch.innerHTML =
+    '<strong aria-live="polite">' +
+    selection.size +
+    "件選択</strong>" +
+    '<button data-act="select-all">全件選択</button>' +
+    '<button class="primary" data-act="move"' +
+    disabled +
+    ">移動</button>" +
+    (section === "trash"
+      ? ""
+      : '<button class="batch-trash" data-act="trash-selected"' +
+        disabled +
+        ">" +
+        ico("trash-2") +
+        "ゴミ箱へ</button>") +
+    '<button data-act="select">解除</button>';
+}
+
+async function updateBatchTrash(here, ids, removed = null) {
+  const updates = new Map();
+  if (here !== space) return updates;
+  const tx = db.transaction("notes", "readwrite");
+  const time = Date.now();
+  for (const id of ids) {
+    const key = scoped(here, id);
+    const note = await tx.store.get(key);
+    if (!note || note.trash !== !!removed) continue;
+    if (removed && note.edit !== removed.get(id)) continue;
+    if (!removed) note.history = [content(note), ...note.history].slice(0, 20);
+    note.trash = !removed;
+    note.updated = time;
+    note.edit = uid();
+    note.dirty = true;
+    await tx.store.put(note, key);
+    updates.set(id, note.edit);
+  }
+  await tx.done;
+  if (here === space && updates.size && sync) {
+    setStatus("同期待ち");
+    sync.schedule();
+  }
+  return updates;
+}
+
+async function trashSelected() {
+  if (section === "trash" || !selection?.size) return;
+  const ids = [...selection];
+  if (!confirm(ids.length + "件のメモをゴミ箱に移動しますか？")) return;
+  const here = space;
+  const removed = await updateBatchTrash(here, ids);
+  if (space !== here) return;
+  selection = null;
+  await refresh();
+  if (!removed.size) return;
+  toast(removed.size + "件をゴミ箱に移動しました", {
+    label: "元に戻す",
+    async run() {
+      const restored = await updateBatchTrash(here, removed.keys(), removed);
+      if (here !== space) return;
+      await refresh();
+      toast(
+        restored.size
+          ? restored.size + "件を元に戻しました"
+          : "元に戻せるメモがありません",
+      );
+    },
+  });
 }
 function mark(id) {
   if (!selection) {
@@ -1441,6 +1535,7 @@ function mark(id) {
     '.card[data-id="' + CSS.escape(id) + '"]',
   );
   item.classList.toggle("marked", selection.has(id));
+  item.setAttribute("aria-checked", String(selection.has(id)));
   item.querySelector(".tick").innerHTML = selection.has(id) ? ico("check") : "";
   drawBatch();
 }
@@ -1706,6 +1801,7 @@ let undoStack = [],
 function snapshot() {
   const n = content(editor);
   delete n.id;
+  n.color = validMemoColor(editor.color);
   return n;
 }
 function remember() {
@@ -1811,7 +1907,8 @@ async function journalAction(action) {
   } else if (action === "select-all") {
     selection = new Set(selected().map((n) => n.id));
     draw();
-  } else if (action === "move" || action === "choose-book") chooseBook();
+  } else if (action === "trash-selected") await trashSelected();
+  else if (action === "move" || action === "choose-book") chooseBook();
   else if (
     action === "add-book" ||
     action === "create-book" ||
@@ -1866,17 +1963,44 @@ async function run(action) {
     return androidReminder("permission");
   if (action === "remove-reminder") return setReminder(null);
   if (action.startsWith("zoom-")) {
-    const a = editor.images[Number(action.slice(5))];
+    return openGallery(editor.images, Number(action.slice(5)), loadImage);
+  }
+  if (action === "note-color") {
+    const current = validMemoColor(editor.color);
+    const entries = [["", "自動"], ...Object.entries(memoColors)];
     pop(
       second,
-      head(a.name, "secondary") +
-        '<img class="zoom" data-img="' +
-        esc(a.id) +
-        '" alt="' +
-        esc(a.name) +
-        '">',
+      head("メモの色", "secondary") +
+        '<div class="settings memo-color-choices">' +
+        entries
+          .map(
+            ([key, label]) =>
+              '<button type="button" data-act="set-note-color-' +
+              key +
+              '" data-color="' +
+              memoColor({ ...editor, color: key }) +
+              '" aria-pressed="' +
+              (key === current) +
+              '"><span class="memo-swatch" aria-hidden="true"></span>' +
+              label +
+              "</button>",
+          )
+          .join("") +
+        "</div>",
     );
-    return hydrate(second);
+    return;
+  }
+  if (action.startsWith("set-note-color-")) {
+    const color = validMemoColor(action.slice("set-note-color-".length));
+    if (color !== validMemoColor(editor.color)) {
+      readEditor();
+      remember();
+      editor.color = color;
+      $("#note-color").dataset.color = memoColor(editor);
+      await saveEditor();
+    }
+    second.close();
+    return;
   }
   if (action === "close-secondary") {
     second.close();
@@ -2101,7 +2225,10 @@ async function run(action) {
     editor.images.splice(Number(action.slice(10)), 1);
   else if (action.startsWith("restore-")) {
     const h = editor.history[Number(action.slice(8))];
-    Object.assign(editor, content(h), { id: editor.id });
+    Object.assign(editor, content(h), {
+      id: editor.id,
+      color: validMemoColor(h.color),
+    });
     sessionHistory = false;
     second.close();
   } else return;
@@ -2141,6 +2268,7 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.view) return view(b.dataset.view);
     if (b.dataset.filter) {
       filter = b.dataset.filter;
+      if (selection) selection.clear();
       draw();
       return;
     }
@@ -2174,7 +2302,13 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === "Enter" && e.target.matches("article")) e.target.click();
+  if (
+    e.target.matches("article.card") &&
+    (e.key === "Enter" || (selection && e.key === " "))
+  ) {
+    e.preventDefault();
+    e.target.click();
+  }
   if (
     e.key === "/" &&
     !dialog.open &&

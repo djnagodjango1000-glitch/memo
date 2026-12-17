@@ -28,6 +28,8 @@ import {
   RefreshCw,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
+  Palette,
   ArrowUpDown,
   PencilLine,
   Clock3,
@@ -84,6 +86,8 @@ const icons = {
   RefreshCw,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
+  Palette,
   ArrowUpDown,
   PencilLine,
   Clock3,
@@ -155,13 +159,34 @@ export function pop(el, html) {
   if (!el.open) el.showModal();
 }
 let toastTimer;
-export function toast(msg) {
+export function toast(msg, action) {
   const el = $("#toast");
   (second.open ? second : dialog.open ? dialog : document.body).append(el);
   el.textContent = msg;
-  $("#toast").classList.add("show");
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.label;
+    button.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      button.disabled = true;
+      try {
+        await action.run();
+      } catch (error) {
+        toast(error.message);
+      }
+    });
+    el.append(" ", button);
+  }
+  el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $("#toast").classList.remove("show"), 4400);
+  toastTimer = setTimeout(
+    () => {
+      el.classList.remove("show");
+      el.querySelector("button")?.remove();
+    },
+    action ? 15000 : 4400,
+  );
 }
 export function head(title, el = "panel") {
   return (

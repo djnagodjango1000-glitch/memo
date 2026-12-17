@@ -23,5 +23,5 @@ fi
 "$tools_dir/d8" --lib "$platform" --min-api 29 --output "$build/dex" "$build/classes.jar"
 (cd "$build/dex" && zip -q "$build/base.apk" classes.dex)
 "$tools_dir/zipalign" -f 4 "$build/base.apk" "$build/aligned.apk"
-"$tools_dir/apksigner" sign --ks "$APK_KEYSTORE" --ks-key-alias "${APK_KEY_ALIAS:-tsuzuri}" --ks-pass "file:$APK_STOREPASS_FILE" --v4-signing-enabled false --out android/out/tsuzuri-2.0.0.apk "$build/aligned.apk"
-"$tools_dir/apksigner" verify --verbose --print-certs android/out/tsuzuri-2.0.0.apk
+"$tools_dir/apksigner" sign --ks "$APK_KEYSTORE" --ks-key-alias "${APK_KEY_ALIAS:-tsuzuri}" --ks-pass "file:$APK_STOREPASS_FILE" --v4-signing-enabled false --out android/out/tsuzuri-2.1.0.apk "$build/aligned.apk"
+"$tools_dir/apksigner" verify --verbose --print-certs android/out/tsuzuri-2.1.0.apk

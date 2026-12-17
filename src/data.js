@@ -1,4 +1,5 @@
 import { openDB } from "idb";
+import { validMemoColor } from "./memo-colors.js";
 import { validReminder } from "./reminders.js";
 export const db = await openDB("tsuzuri-library", 1, {
   upgrade(d) {
@@ -47,12 +48,14 @@ export function content(n) {
     archived,
     trash,
   } = n;
+  const color = validMemoColor(n.color);
   return structuredClone({
     id,
     title,
     body,
     book,
     sheet: typeof n.sheet === "string" ? n.sheet : "",
+    ...(color ? { color } : {}),
     reminder: validReminder(n.reminder),
     tags,
     list,
